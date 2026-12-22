@@ -202,6 +202,7 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
+from .prism_gates import GATES, CenteredSpatialGate
 from ultralytics.nn.modules.conv import Conv
 
 
@@ -404,7 +405,7 @@ class PrismBottleneck(nn.Module):
         Output: (B, c2, H, W)
     """
 
-    def __init__(self, c1, c2, shortcut=True, g=1, k=3, e=1.0):
+    def __init__(self, c1, c2, shortcut=True, g=1, k=3, e=1.0, gate="mcg"):
         super().__init__()
         c_hidden = int(c2 * e)
 
@@ -421,7 +422,7 @@ class PrismBottleneck(nn.Module):
         self.dualfreq = DualFreqConv(c_hidden, k_lo=k_lo, k_hi=k_hi, hp_k=hp_k)
 
         # Moment Contrast Gate: concentration-aware channel recalibration
-        self.gate = MomentContrastGate(c_hidden)
+        self.gate = MomentContrastGate(c_hidden) if gate == "mcg" else GATES[gate](c_hidden)
 
         # 1×1 Project: compress back to output channels
         self.project = Conv(c_hidden, c2, 1)
@@ -464,7 +465,7 @@ class C3k2_Prism(nn.Module):
         shortcut (bool): Residual connections in bottleneck. Default True.
     """
 
-    def __init__(self, c1, c2, n=1, c3k=False, e=0.5, g=1, shortcut=True):
+    def __init__(self, c1, c2, n=1, c3k=False, e=0.5, g=1, shortcut=True, gate="mcg"):
         super().__init__()
         self.c = int(c2 * e)  # hidden channels per split
         k = 5 if c3k else 3
@@ -477,7 +478,7 @@ class C3k2_Prism(nn.Module):
 
         # Core: n × PrismBottleneck
         self.m = nn.ModuleList(
-            PrismBottleneck(self.c, self.c, shortcut, g, k=k)
+            PrismBottleneck(self.c, self.c, shortcut, g, k=k, gate=gate)
             for _ in range(n)
         )
 
@@ -604,7 +605,7 @@ class PrismCSP(nn.Module):
         shortcut (bool): Residual in bottleneck. Default True.
     """
 
-    def __init__(self, c1, c2, n=1, c3k=False, e=0.5, g=1, shortcut=True):
+    def __init__(self, c1, c2, n=1, c3k=False, e=0.5, g=1, shortcut=True, gate="mcg", centered=False):
         super().__init__()
         self.c = int(c2 * e)
         k = 5 if c3k else 3
@@ -617,12 +618,14 @@ class PrismCSP(nn.Module):
 
         # Core: n × PrismBottleneck
         self.m = nn.ModuleList(
-            PrismBottleneck(self.c, self.c, shortcut, g, k=k)
+            PrismBottleneck(self.c, self.c, shortcut, g, k=k, gate=gate)
             for _ in range(n)
         )
 
         # Frequency-Aware Spatial Refinement — novel neck-specific spatial attention
         self.fsr = FreqSpatialRefine(c2)
+        if centered:
+            self.fsr.gate = CenteredSpatialGate()
 
     def forward(self, x):
         """Split → n × PrismBottleneck → concat → merge → frequency spatial refine."""

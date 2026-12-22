@@ -686,6 +686,20 @@ def check_amp(model):
             )
             return False
 
+    if os.getenv("PRISM_LOCAL_AMP_CHECK") == "1":
+        # Exercise the requested detector offline without loading external weights.
+        from copy import deepcopy
+
+        with torch.no_grad():
+            probe = deepcopy(model).float().eval()
+            x = torch.linspace(0, 1, 3 * 256 * 256, device=device).reshape(1, 3, 256, 256)
+            reference = probe(x)[0]
+            with autocast(enabled=True):
+                mixed = probe(x)[0]
+            return bool(torch.isfinite(mixed).all() and torch.allclose(
+                reference, mixed.float(), rtol=0.02, atol=0.5
+            ))
+
     def amp_allclose(m, im):
         """All close FP32 vs AMP results."""
         batch = [im] * 8

@@ -16,3 +16,20 @@ __pycache__/
 *.pyo
 *.log
 *.DS_Store
+
+# Prism local outputs, generated manifests and model weights
+/.config/
+/vendor/
+/prism_study/split_by_source/
+/prism_study/smoke_split/
+/prism_runs*/
+*.cache
+*.pt
+*.onnx
+*.engine
+*.zip
+/check_overlap.csv
+/spatial_matches.csv
+.ipynb_checkpoints/
+.env
+kaggle.json
